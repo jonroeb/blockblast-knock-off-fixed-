@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Block Blast – Finished Version</title>
+<style>
+:root{
+  --bg:#0b0b0e;
+  --panel:#18181f;
+  --cell:#101014;
+}
+*{box-sizing:border-box;user-select:none;}
+body{margin:0;background:var(--bg);font-family:system-ui,sans-serif;color:white;height:100vh;overflow:hidden;}
+
+/* MENU */
+.menu{
+  position:fixed; inset:0; display:flex; justify-content:center; align-items:center;
+  background:radial-gradient(circle at top,#1a1a22,transparent); z-index:2;
+}
+.menu-panel{
+  background:var(--panel); padding:40px; border-radius:20px; text-align:center;
+}
+.menu button{
+  width:220px; padding:14px; margin:10px 0;
+  border:none; border-radius:12px;
+  font-size:18px; cursor:pointer;
+  background:linear-gradient(145deg,#3f8cff,#1e4dd8); color:white;
+}
+
+/* GAME */
+.game{display:none; gap:30px; padding:30px; position:relative;}
+.exit-btn{
+  position:absolute; top:10px; right:10px; background:#ff5252;
+  border:none; padding:10px 14px; border-radius:10px; color:white; cursor:pointer;
+}
+
+/* SIDE */
+.side{width:180px; background:var(--panel); border-radius:16px; padding:16px; display:flex; flex-direction:column; gap:20px;}
+.power{background:#222; border-radius:12px; padding:14px; text-align:center;}
+.power button{margin-top:10px; padding:8px 12px; border:none; border-radius:8px; cursor:pointer;}
+
+/* GRID */
+.score{text-align:center;font-size:22px;margin-bottom:10px}
+.grid{display:grid; gap:4px; background:var(--panel); padding:12px; border-radius:14px;}
+.cell{background:var(--cell); border-radius:6px; transition: background .2s;}
+.cell.filled{animation:pop .15s ease-out;}
+@keyframes pop{from{transform:scale(.6)}to{transform:scale(1)}}
+
+/* BLOCKS */
+.blocks{display:flex; flex-direction:column; gap:20px;}
+.block{display:grid; gap:4px; padding:8px; background:var(--panel); border-radius:12px; cursor:grab;}
+.block.dragging{position:fixed; pointer-events:none; opacity:.9; transform:scale(1.1); z-index:999;}
+.block div{width:28px;height:28px;border-radius:6px;}
+.empty{visibility:hidden}
+
+/* PARTICLES */
+.particle{position:fixed;width:12px;height:12px;border-radius:4px;animation:fly .6s ease-out forwards;}
+@keyframes fly{to{transform:translate(var(--dx),var(--dy)) rotate(720deg) scale(0); opacity:0;}}
+</style>
+</head>
+<body>
+
+<div class="menu" id="menu">
+  <div class="menu-panel">
+    <h1>BLOCK BLAST</h1>
+    <button onclick="startGame(5)">Easy 5×5</button>
+    <button onclick="startGame(10)">Normal 10×10</button>
+    <button onclick="startGame(20)">Hard 20×20</button>
+  </div>
+</div>
+
+<div class="game" id="game">
+  <button class="exit-btn" onclick="exitGame()">✕ Exit</button>
+
+  <div class="side">
+    <div class="power">💣 Bomb<button onclick="useBomb()" disabled>Use</button></div>
+    <div class="power">✖️ 2× Score<button onclick="useDouble()" disabled>Use</button></div>
+  </div>
+
+  <div>
+    <div class="score">Score: <span id="score">0</span></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="blocks" id="blocks"></div>
+</div>
+
+<script>
+let SIZE=10, grid=[], score=0;
+let dragging=null, dragShape=null, dragColor=null;
+let totalLinesCleared=0;
+
+const COLORS=["#4caf50","#03a9f4","#ff9800","#e91e63","#9c27b0"];
+const SHAPES=[
+  [[1]],[[1,1]],[[1],[1]],[[1,1,1]],
+  [[1],[1],[1]],[[1,1],[1,1]],
+  [[1,0],[1,1]],[[0,1],[1,1]]
+];
+
+const menu=document.getElementById("menu");
+const game=document.getElementById("game");
+const gridEl=document.getElementById("grid");
+const blocksEl=document.getElementById("blocks");
+const scoreEl=document.getElementById("score");
+
+/* GAME FLOW */
+function startGame(size){
+  SIZE=size;
+  menu.style.display="none";
+  game.style.display="flex";
+  init();
+}
+function exitGame(){
+  cleanupDrag();
+  game.style.display="none";
+  menu.style.display="flex";
+}
+
+/* INIT GRID */
+function init(){
+  grid=Array(SIZE*SIZE).fill(null);
+  score=0;
+  totalLinesCleared=0;
+  scoreEl.textContent=score;
+  gridEl.innerHTML="";
+  blocksEl.innerHTML="";
+  const cs=SIZE<=10?36:26;
+  gridEl.style.gridTemplateColumns=`repeat(${SIZE},${cs}px)`;
+  for(let i=0;i<SIZE*SIZE;i++){
+    const c=document.createElement("div");
+    c.className="cell";
+    c.style.width=c.style.height=cs+"px";
+    gridEl.appendChild(c);
+  }
+  spawnBlocks();
+  render();
+  document.querySelectorAll('.power button')[0].disabled = true;
+  document.querySelectorAll('.power button')[1].disabled = true;
+}
+
+/* BLOCKS */
+function spawnBlocks(){
+  blocksEl.innerHTML="";
+  for(let i=0;i<3;i++){
+    const shape=SHAPES[Math.floor(Math.random()*SHAPES.length)];
+    const color=COLORS[Math.floor(Math.random()*COLORS.length)];
+    const b=document.createElement("div");
+    b.className="block";
+    b.style.gridTemplateColumns=`repeat(${shape[0].length},28px)`;
+    shape.flat().forEach(v=>{
+      const d=document.createElement("div");
+      if(!v)d.className="empty";
+      else d.style.background=color;
+      b.appendChild(d);
+    });
+    b.onpointerdown=e=>startDrag(e,shape,color,b);
+    blocksEl.appendChild(b);
+  }
+}
+
+/* DRAG & DROP */
+function startDrag(e,shape,color,src){
+  dragShape=shape; dragColor=color;
+  dragging=src.cloneNode(true);
+  dragging.classList.add("dragging");
+  document.body.appendChild(dragging);
+  moveDrag(e);
+  window.onpointermove=moveDrag;
+  window.onpointerup=drop;
+}
+function moveDrag(e){
+  if(!dragging)return;
+  dragging.style.left=e.clientX+"px";
+  dragging.style.top=e.clientY+"px";
+}
+function drop(e){
+  const r=gridEl.getBoundingClientRect();
+  const s=r.width/SIZE;
+  const c=Math.floor((e.clientX-r.left)/s);
+  const y=Math.floor((e.clientY-r.top)/s);
+  if(canPlace(y,c)){
+    place(y,c);
+    blocksEl.removeChild(blocksEl.firstChild);
+    if(!blocksEl.children.length) spawnBlocks();
+  }
+  cleanupDrag();
+}
+function cleanupDrag(){
+  if(dragging) dragging.remove();
+  dragging=null;
+  window.onpointermove=null;
+  window.onpointerup=null;
+}
+
+/* LOGIC */
+function canPlace(r,c){
+  for(let y=0;y<dragShape.length;y++)
+    for(let x=0;x<dragShape[y].length;x++)
+      if(dragShape[y][x]){
+        const nr=r+y,nc=c+x;
+        if(nr<0||nc<0||nr>=SIZE||nc>=SIZE) return false;
+        if(grid[nr*SIZE+nc]) return false;
+      }
+  return true;
+}
+function place(r,c){
+  dragShape.forEach((row,y)=>row.forEach((v,x)=>{
+    if(v){grid[(r+y)*SIZE+(c+x)]=dragColor; score+=10;}
+  }));
+  clearLines();
+  render();
+}
+
+/* LINE CLEAR WITH REQUIREMENTS */
+function clearLines(){
+  const toClear=new Set();
+  let linesClearedNow=0;
+
+  // Rows
+  for(let r=0;r<SIZE;r++){
+    if([...Array(SIZE)].every((_,c)=>grid[r*SIZE+c])) {
+      linesClearedNow++;
+      for(let c=0;c<SIZE;c++) toClear.add(r*SIZE+c);
+    }
+  }
+  // Columns
+  for(let c=0;c<SIZE;c++){
+    if([...Array(SIZE)].every((_,r)=>grid[r*SIZE+c])) {
+      linesClearedNow++;
+      for(let r=0;r<SIZE;r++) toClear.add(r*SIZE+c);
+    }
+  }
+
+  totalLinesCleared+=linesClearedNow;
+
+  // Clear cells immediately
+  toClear.forEach(i=>{
+    if(grid[i]) particle(i);
+    grid[i]=null;
+    const cell=gridEl.children[i];
+    cell.classList.remove('filled');
+    cell.style.background='';
+  });
+
+  if(toClear.size) score+=toClear.size*10;
+
+  // POWER-UP ENABLE CHECK
+  document.querySelectorAll('.power button')[0].disabled = totalLinesCleared < 4; // Bomb
+  document.querySelectorAll('.power button')[1].disabled = totalLinesCleared < 6; // 2x
+}
+
+/* RENDER */
+function render(){
+  scoreEl.textContent=score;
+  [...gridEl.children].forEach((c,i)=>{
+    if(grid[i]){
+      c.classList.add('filled');
+      c.style.background=grid[i];
+    } else {
+      c.classList.remove('filled');
+      c.style.background='';
+    }
+  });
+}
+
+/* POWER UPS */
+function useBomb(){
+  grid.forEach((v,i)=>{
+    if(v) particle(i);
+    grid[i]=null;
+    const cell=gridEl.children[i];
+    cell.classList.remove('filled');
+    cell.style.background='';
+  });
+  render();
+}
+function useDouble(){
+  score*=2;
+  render();
+}
+
+/* PARTICLES */
+function particle(i){
+  const cell=gridEl.children[i];
+  const r=cell.getBoundingClientRect();
+  const p=document.createElement("div");
+  p.className="particle";
+  p.style.background=cell.style.background;
+  p.style.left=r.left+"px";
+  p.style.top=r.top+"px";
+  p.style.setProperty("--dx",(Math.random()*400-200)+"px");
+  p.style.setProperty("--dy",(Math.random()*400-200)+"px");
+  document.body.appendChild(p);
+  setTimeout(()=>p.remove(),600);
+}
+
+/* ESC */
+window.addEventListener("keydown",e=>{
+  if(e.key==="Escape" && game.style.display==="flex") exitGame();
+});
+</script>
+
+</body>
+</html>
